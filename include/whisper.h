@@ -56,7 +56,7 @@ enum {
 #define WS_FLAG_TRANSLATE    (1u << 0) /* decode to English */
 #define WS_FLAG_NO_SEGMENTS  (1u << 1) /* omit the segments array */
 
-/* "0.1.0" — static string, do not free. */
+/* "0.1.1" — static string, do not free. */
 WS_API const char *ws_version(void);
 WS_API uint32_t ws_version_major(void);
 WS_API uint32_t ws_version_minor(void);

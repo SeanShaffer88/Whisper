@@ -59,7 +59,7 @@ Bring your own ggml-format Whisper model (`ggml-*.bin`, from the whisper.cpp pro
 
 | Function | Purpose |
 |---|---|
-| `ws_version`, `ws_version_major/minor/patch` | Version ("0.1.0") |
+| `ws_version`, `ws_version_major/minor/patch` | Version ("0.1.1") |
 | `ws_context_create(model_path)` | Load a model → context handle, or 0 + `ws_last_error` |
 | `ws_context_free(ctx)` | Release a context (`WS_ERR_NOT_FOUND` for a bad handle) |
 | `ws_transcribe_wav(ctx, wav_path, lang, flags)` | Transcribe → caller-owned JSON string, or NULL + `ws_last_error` |
