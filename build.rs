@@ -25,6 +25,7 @@ use std::process::Command;
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(ws_engine)");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=CMAKE_BUILD_PARALLEL_LEVEL");
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let vendor_src = manifest_dir.join("vendor").join("src-whisper");
@@ -104,6 +105,10 @@ fn build_engine(src: &Path, target: &str) {
         .arg("--build")
         .arg(&build_dir)
         .args(["--config", "Release", "--parallel"]);
+    if let Some(jobs) = env::var_os("CMAKE_BUILD_PARALLEL_LEVEL").filter(|jobs| !jobs.is_empty()) {
+        build.arg(jobs);
+    }
+
     run(&mut build, "cmake build (whisper.cpp)");
 
     // Collect the static libraries CMake produced (names/paths differ
