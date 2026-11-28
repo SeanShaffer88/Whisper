@@ -34,6 +34,14 @@ cargo build --release
 
 Without the fetch step the crate still builds and unit-tests, and the engine entry points report `WS_ERR_NOT_SUPPORTED` — so linting and logic tests never need the ~90 MB download. (If you built *before* fetching and the engine seems missing afterwards, `cargo clean -p whisper` clears cargo's cached build probe; the fetch scripts stamp the vendored header to make this a non-issue in the normal flow.)
 
+## Command line
+
+The Windows ZIP includes `whisper.exe`. If building from source, build with the engine as shown above and use `target/release/whisper.exe`. Then run:
+
+    whisper transcribe --model ggml-tiny.en.bin --wav "my recording.wav"
+
+The transcript is one JSON object on standard output, with no progress messages there. Use `--language en` to set the language, `--translate` to translate into English, or `--no-segments` for just the transcript, language, and duration. Failures go to standard error and use the same nonzero error codes as the library. Nothing is uploaded.
+
 ## Models
 
 Bring your own ggml-format Whisper model (`ggml-*.bin`, from the whisper.cpp project). The model is a runtime input, never bundled. Rough guide:

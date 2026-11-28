@@ -17,13 +17,14 @@ jobs:
       - name: Fetch pinned engine sources (SHA-256 verified)
         run: ./fetch.ps1
       - run: cargo build --release --locked
-      - name: Package x64 DLL zip
+      - name: Package x64 library and command-line tool
         shell: pwsh
         run: |
           $ver = "${{ github.ref_name }}"
           $stage = "dist/Whisper-$ver-x64"
           New-Item -ItemType Directory -Force $stage | Out-Null
           Copy-Item "target/release/whisper.dll" $stage
+          Copy-Item "target/release/whisper.exe" $stage
           Copy-Item "target/release/whisper.dll.lib" $stage
           Copy-Item "include/whisper.h" $stage
           Copy-Item LICENSE $stage

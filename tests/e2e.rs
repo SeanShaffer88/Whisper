@@ -88,3 +88,31 @@ fn jfk_transcription() {
     // The handle is gone now.
     assert_eq!(ws_context_free(ctx), whisper::ERR_NOT_FOUND);
 }
+
+#[test]
+#[ignore = "needs the whisper engine + pinned model/sample (WS_E2E, WS_MODEL, WS_SAMPLE)"]
+fn jfk_command_line_transcription() {
+    assert_eq!(std::env::var("WS_E2E").as_deref(), Ok("1"));
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_whisper"))
+        .args([
+            "transcribe",
+            "--model",
+            &env_path("WS_MODEL"),
+            "--wav",
+            &env_path("WS_SAMPLE"),
+            "--no-segments",
+        ])
+        .output()
+        .expect("launch CLI");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json = String::from_utf8(output.stdout).unwrap();
+    assert!(json.starts_with("{\"text\":"), "{json}");
+    assert!(json.trim_end().ends_with('}'), "{json}");
+    assert_eq!(json.lines().count(), 1, "{json}");
+    assert!(json.to_lowercase().contains("fellow americans"), "{json}");
+    assert!(!json.contains("\"segments\""), "{json}");
+}
