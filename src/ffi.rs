@@ -230,9 +230,18 @@ mod tests {
     #[test]
     fn ffi_contract() {
         assert!(!ws_version().is_null());
-        assert_eq!(ws_version_major(), 0);
-        assert_eq!(ws_version_minor(), 1);
-        assert_eq!(ws_version_patch(), 0);
+        assert_eq!(
+            ws_version_major().to_string(),
+            env!("CARGO_PKG_VERSION_MAJOR")
+        );
+        assert_eq!(
+            ws_version_minor().to_string(),
+            env!("CARGO_PKG_VERSION_MINOR")
+        );
+        assert_eq!(
+            ws_version_patch().to_string(),
+            env!("CARGO_PKG_VERSION_PATCH")
+        );
 
         // Null model path -> INVALID_ARG, no handle.
         assert_eq!(ws_context_create(ptr::null()), 0);
