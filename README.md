@@ -1,5 +1,11 @@
 # Whisper
 
+Add offline speech-to-text to a Windows app using a local model.
+
+Download the developer package. It needs a separate Whisper model; this is a library rather than a desktop recorder.
+
+[Downloads](https://github.com/SeanShaffer88/Whisper/releases)
+
 Offline speech-to-text behind one clean C ABI — DLL #5 in the Windows DLL Collection.
 
 Load a ggml Whisper model once, then transcribe WAV files with a single call that returns JSON. Everything runs locally against the model file you supply: no network, no accounts, no audio ever leaving the machine.
