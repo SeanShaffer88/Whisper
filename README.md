@@ -2,6 +2,10 @@
 
 Add offline speech-to-text to a Windows app using a local model.
 
+**On this page:** [Start here](#start-here) · [Guide](#help-and-reference)
+
+## Start here
+
 Download the developer package. It needs a separate Whisper model; this is a library rather than a desktop recorder.
 
 [Downloads](https://github.com/SeanShaffer88/Whisper/releases)
@@ -25,6 +29,11 @@ ws_free_string(json);
 ws_context_free(ctx);
 ```
 
+## Help and reference
+
+<details>
+<summary>Usage and troubleshooting</summary>
+
 ## How it is built
 
 The Rust crate is zero-dependency. The recognition engine is [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT), treated the way this collection treats every upstream: **never committed, always pinned**.
@@ -39,14 +48,6 @@ cargo build --release
 ```
 
 Without the fetch step the crate still builds and unit-tests, and the engine entry points report `WS_ERR_NOT_SUPPORTED` — so linting and logic tests never need the ~90 MB download. (If you built *before* fetching and the engine seems missing afterwards, `cargo clean -p whisper` clears cargo's cached build probe; the fetch scripts stamp the vendored header to make this a non-issue in the normal flow.)
-
-## Command line
-
-The Windows ZIP includes `whisper.exe`. If building from source, build with the engine as shown above and use `target/release/whisper.exe`. Then run:
-
-    whisper transcribe --model ggml-tiny.en.bin --wav "my recording.wav"
-
-The transcript is one JSON object on standard output, with no progress messages there. Use `--language en` to set the language, `--translate` to translate into English, or `--no-segments` for just the transcript, language, and duration. Failures go to standard error and use the same nonzero error codes as the library. Nothing is uploaded.
 
 ## Models
 
@@ -91,16 +92,36 @@ WAV files only in v0.1: PCM integer (8/16/24/32-bit) or IEEE float (32/64-bit), 
 - **CPU inference only** — GPU backends are compiled out (`use_gpu` is forced off for determinism).
 - Synchronous calls: a long file blocks the calling thread for the duration.
 
+## License
+
+MIT (see LICENSE). whisper.cpp is MIT-licensed upstream; this repo does not redistribute its sources — the fetch step downloads them from the pinned upstream URL and verifies the hash.
+
+</details>
+
+<details>
+<summary>Versions and roadmap</summary>
+
+## Roadmap
+
+See ROADMAP.md.
+
+</details>
+
+<details>
+<summary>Build, tests and automation</summary>
+
+## Command line
+
+The Windows ZIP includes `whisper.exe`. If building from source, build with the engine as shown above and use `target/release/whisper.exe`. Then run:
+
+    whisper transcribe --model ggml-tiny.en.bin --wav "my recording.wav"
+
+The transcript is one JSON object on standard output, with no progress messages there. Use `--language en` to set the language, `--translate` to translate into English, or `--no-segments` for just the transcript, language, and duration. Failures go to standard error and use the same nonzero error codes as the library. Nothing is uploaded.
+
 ## Verification
 
 - Unit tests: WAV decode (PCM16 stereo, PCM8, float), resampler math, JSON shape/escaping, FFI lifecycle errors, the registry contract.
 - **End-to-end proof** (`tests/e2e.rs`, env-gated): transcribes the JFK sample that ships in the whisper.cpp tree with the pinned `ggml-tiny.en` test model and asserts the transcript contains "fellow Americans". It runs locally and as a labeled step in Windows CI — which is also where the MSVC link of the engine is proven.
 - One engine behavior worth knowing: language auto-detection is whisper.cpp's own, and on an English-only (`.en`) model it can misfire (the JFK clip auto-detects as `"sq"` with raw whisper.cpp — verified with a pure-C call against the pinned build). The DLL therefore reports `"en"` for non-multilingual models (via `whisper_is_multilingual`) and only surfaces detection for multilingual ones.
 
-## Roadmap
-
-See ROADMAP.md.
-
-## License
-
-MIT (see LICENSE). whisper.cpp is MIT-licensed upstream; this repo does not redistribute its sources — the fetch step downloads them from the pinned upstream URL and verifies the hash.
+</details>
