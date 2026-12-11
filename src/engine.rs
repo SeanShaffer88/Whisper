@@ -269,6 +269,60 @@ mod logging {
     }
 }
 
+/// `whisper_alignment_heads_preset` values from whisper.cpp v1.9.5's
+/// include/whisper.h (the pinned engine — recheck on a version bump).
+#[cfg(ws_engine)]
+mod aheads {
+    pub const NONE: i32 = 0;
+    pub const N_TOP_MOST: i32 = 1;
+    pub const TINY_EN: i32 = 3;
+    pub const TINY: i32 = 4;
+    pub const BASE_EN: i32 = 5;
+    pub const BASE: i32 = 6;
+    pub const SMALL_EN: i32 = 7;
+    pub const SMALL: i32 = 8;
+    pub const MEDIUM_EN: i32 = 9;
+    pub const MEDIUM: i32 = 10;
+    pub const LARGE_V1: i32 = 11;
+    pub const LARGE_V2: i32 = 12;
+    pub const LARGE_V3: i32 = 13;
+    pub const LARGE_V3_TURBO: i32 = 14;
+}
+
+/// Pick the DTW alignment-heads preset for a model file. whisper.cpp
+/// refuses `WHISPER_AHEADS_NONE` when `dtw_token_timestamps` is on, so
+/// we mirror whisper-cli: recognize the usual `ggml-<size>.bin` naming
+/// (most specific first), and fall back to the model-agnostic
+/// top-most-layer preset with `dtw_n_top = 1` for anything else.
+/// Returns `(preset, dtw_n_top)`.
+#[cfg(ws_engine)]
+fn dtw_preset_for(model_path: &str) -> (i32, i32) {
+    let name = model_path.to_ascii_lowercase();
+    let table: [(&str, i32); 15] = [
+        ("tiny.en", aheads::TINY_EN),
+        ("tiny", aheads::TINY),
+        ("base.en", aheads::BASE_EN),
+        ("base", aheads::BASE),
+        ("small.en", aheads::SMALL_EN),
+        ("small", aheads::SMALL),
+        ("medium.en", aheads::MEDIUM_EN),
+        ("medium", aheads::MEDIUM),
+        ("large-v3-turbo", aheads::LARGE_V3_TURBO),
+        ("large.v3.turbo", aheads::LARGE_V3_TURBO),
+        ("large-v3", aheads::LARGE_V3),
+        ("large.v3", aheads::LARGE_V3),
+        ("large-v2", aheads::LARGE_V2),
+        ("large.v2", aheads::LARGE_V2),
+        ("large-v1", aheads::LARGE_V1),
+    ];
+    for (needle, preset) in table {
+        if name.contains(needle) {
+            return (preset, -1);
+        }
+    }
+    (aheads::N_TOP_MOST, 1)
+}
+
 #[cfg(ws_engine)]
 fn load_context(model_path: &str, opts: &ContextOptions) -> CResult<Context> {
     use std::ffi::CString;
@@ -294,6 +348,14 @@ fn load_context(model_path: &str, opts: &ContextOptions) -> CResult<Context> {
     cparams.use_gpu = false;
     cparams.flash_attn = false;
     cparams.dtw_token_timestamps = opts.dtw;
+    if opts.dtw {
+        // whisper_init fails outright on DTW with the default
+        // WHISPER_AHEADS_NONE preset (see aheads_masks_init).
+        let (preset, n_top) = dtw_preset_for(model_path);
+        debug_assert_ne!(preset, aheads::NONE, "DTW preset must never be NONE");
+        cparams.dtw_aheads_preset = preset;
+        cparams.dtw_n_top = n_top;
+    }
     let raw = unsafe { sys::whisper_init_from_file_with_params(c_path.as_ptr(), cparams) };
     if raw.is_null() {
         return Err((
@@ -822,6 +884,30 @@ mod tests {
         assert!(!d.translate());
         assert!(!d.word_times());
         assert!(d.temperature.is_none());
+    }
+
+    /// DTW preset selection: the usual ggml naming (most specific
+    /// first) maps to whisper's curated tables; anything else gets the
+    /// model-agnostic top-most-layer fallback — never NONE, which
+    /// whisper_init rejects.
+    #[test]
+    #[cfg(ws_engine)]
+    fn dtw_preset_selection() {
+        assert_eq!(dtw_preset_for("vendor/ggml-tiny.en.bin").0, aheads::TINY_EN);
+        assert_eq!(dtw_preset_for("C:/models/GGML-TINY.BIN").0, aheads::TINY);
+        assert_eq!(dtw_preset_for("ggml-base.bin").0, aheads::BASE);
+        assert_eq!(dtw_preset_for("ggml-small.en.bin").0, aheads::SMALL_EN);
+        assert_eq!(
+            dtw_preset_for("ggml-large-v3-turbo.bin").0,
+            aheads::LARGE_V3_TURBO
+        );
+        assert_eq!(dtw_preset_for("renamed-model.bin").0, aheads::N_TOP_MOST);
+        let (preset, n_top) = dtw_preset_for("renamed-model.bin");
+        assert_eq!((preset, n_top), (aheads::N_TOP_MOST, 1));
+        // Never the rejected default.
+        for name in ["a-tiny.bin", "x.bin", "large.bin"] {
+            assert_ne!(dtw_preset_for(name).0, aheads::NONE, "{name}");
+        }
     }
 
     /// Engine logging is strictly opt-in: without WHISPER_LOG nothing
