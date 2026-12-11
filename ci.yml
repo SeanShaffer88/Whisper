@@ -75,7 +75,7 @@ jobs:
       - name: Full test suite (engine-present contracts run here)
         shell: pwsh
         run: |
-          $out = cargo test --locked 2>&1 | Out-String
+          $out = cargo test --locked -- --test-threads=1 2>&1 | Out-String
           Write-Host $out
           if ($LASTEXITCODE -ne 0) {
             $lines = @($out -split "`r?`n")
@@ -88,7 +88,7 @@ jobs:
           WS_E2E: "1"
         shell: pwsh
         run: |
-          $out = cargo test --locked --test e2e -- --ignored --nocapture 2>&1 | Out-String
+          $out = cargo test --locked --test e2e -- --ignored --nocapture --test-threads=1 2>&1 | Out-String
           Write-Host $out
           if ($LASTEXITCODE -ne 0) {
             $lines = @($out -split "`r?`n")

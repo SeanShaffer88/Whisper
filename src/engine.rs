@@ -273,6 +273,15 @@ mod logging {
 fn load_context(model_path: &str, opts: &ContextOptions) -> CResult<Context> {
     use std::ffi::CString;
     logging::install();
+    // whisper_init_from_file touches ggml/whisper process-global state.
+    // Loading models from several threads at once corrupted the heap in
+    // the parallel e2e suite (STATUS_HEAP_CORRUPTION), so model loads
+    // are serialized here; transcription of distinct contexts stays
+    // parallel as documented.
+    static INIT_LOCK: Mutex<()> = Mutex::new(());
+    let _init_guard = INIT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let c_path = CString::new(model_path).map_err(|_| {
         (
             crate::ERR_INVALID_ARG,
