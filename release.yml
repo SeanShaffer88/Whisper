@@ -1,35 +1,65 @@
-# Release workflow — builds the x64 DLL package and attaches it to
-# the GitHub Release for the pushed version tag. The release itself
-# (tag + notes) is created in the GitHub web UI; this workflow only
-# builds and uploads the zip. Binaries are unsigned.
+# Release workflow — validation first, then packaging + publish.
+# Copy to .github/workflows/release.yml (web UI; the GitHub App cannot
+# write .github/workflows/).
+#
+#   validate — the SAME engine-present proof as ci.yml's engine job
+#       (pinned fetch, full test suite, JFK e2e, C caller proof).
+#       A release can never ship without this job green: `package`
+#       `needs: validate`.
+#   package  — runs package.ps1 with the pushed tag (the exact script
+#       ci.yml's package job runs: same staging, same zip-extracted
+#       C smoke, same checksums, same PE/signature report), then
+#       attaches dist/*.zip + dist/SHA256SUMS.txt to the GitHub
+#       Release. Binaries are UNSIGNED.
 name: release
 on:
   push:
     tags: ["v*"]
 jobs:
-  release:
+  validate:
+    name: engine validation (release gate)
+    runs-on: windows-latest
+    env:
+      WS_MODEL: vendor/ggml-tiny.en.bin
+      WS_SAMPLE: vendor/src-whisper/samples/jfk.wav
+      WS_MODEL_MULTI: vendor/ggml-tiny.bin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Fetch pinned whisper.cpp source + test model (SHA-256 verified)
+        run: ./fetch.ps1 -Source -Model
+      - name: Fetch hash-pinned multilingual fixture (SHA-256 verified)
+        shell: bash
+        run: sh ./scripts/fetch-multilingual.sh
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - name: E2E transcription proof (JFK)
+        env:
+          WS_E2E: "1"
+        run: cargo test --locked --test e2e -- --ignored --nocapture
+
+  package:
+    needs: validate
     runs-on: windows-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Fetch pinned engine sources (SHA-256 verified)
-        run: ./fetch.ps1
+      - name: Fetch pinned source + test model (SHA-256 verified)
+        run: ./fetch.ps1 -Source -Model
       - run: cargo build --release --locked
-      - name: Package x64 library and command-line tool
+      - name: Package (shared path with CI, tag-versioned, C smoke)
         shell: pwsh
         run: |
-          $ver = "${{ github.ref_name }}"
-          $stage = "dist/Whisper-$ver-x64"
-          New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item "target/release/whisper.dll" $stage
-          Copy-Item "target/release/whisper.exe" $stage
-          Copy-Item "target/release/whisper.dll.lib" $stage
-          Copy-Item "include/whisper.h" $stage
-          Copy-Item LICENSE $stage
-          Copy-Item README.md $stage
-          Compress-Archive -Path "$stage/*" -DestinationPath "dist/Whisper-$ver-x64.zip"
+          ./package.ps1 -Version "${{ github.ref_name }}" `
+            -Model vendor/ggml-tiny.en.bin `
+            -Wav vendor/src-whisper/samples/jfk.wav
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.zip
+          files: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
