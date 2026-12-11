@@ -3,39 +3,130 @@
 # files under .github/workflows/ (no Workflows permission), so this
 # file is always added through the GitHub web UI.
 #
-# Two adaptations from the canonical cargo-only workflow, both forced
-# by the vendored engine:
-#   1. A fetch step downloads the pinned whisper.cpp sources and the
-#      test model (SHA-256 verified against pins.txt) — the build has
-#      an engine only when vendor/src-whisper exists. On the Windows
-#      runner the fetch runs through fetch.ps1 (PowerShell is the
-#      default shell); fetch.sh is the POSIX twin (`sh ./fetch.sh`).
-#   2. An explicitly-labeled e2e step runs the real transcription
-#      proof: tiny.en model + the JFK sample, asserting the transcript
-#      contains "fellow Americans". This is the step that proves the
-#      Windows/MSVC link of whisper.cpp+ggml AND native transcription.
+# Three jobs, split so the engine-less contract is proven on a clean
+# checkout and the engine contract is proven with hash-pinned inputs:
+#
+#   engine-absent — NO fetch at all: fmt, clippy, the engine-absent
+#       test suite, release build, and the C caller proof against the
+#       engine-less DLL (symbols + error codes + header limits).
+#   engine — fetch.ps1 downloads the pinned whisper.cpp source tree
+#       and test model (SHA-256 verified against pins.txt), plus the
+#       hash-pinned multilingual fixture (scripts/fetch-multilingual.sh);
+#       full test suite (every model-gated contract test runs here),
+#       the JFK e2e transcription proof (real words, real schema), and
+#       the C caller proof against the release DLL with real
+#       transcription.
+#   package — runs package.ps1, the SAME script the release workflow
+#       uses, including the zip-extracted clean-copy C smoke, PE and
+#       signature report, version agreement, and checksums.
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
 jobs:
-  gate:
+  engine-absent:
+    name: engine-absent (clean checkout, no fetch)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Fetch pinned whisper.cpp sources + test model (SHA-256 verified)
-        run: ./fetch.ps1
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Build cdylib for the C caller proof (separate target dir)
+        run: cargo build --locked --target-dir target/c-abi
+      - name: C caller proof (shipped header + import lib, engine-less DLL)
+        shell: pwsh
+        run: |
+          $v = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          ./scripts/c-smoke.ps1 -Mode abi `
+            -Dll target/c-abi/debug/whisper.dll `
+            -Lib target/c-abi/debug/whisper.dll.lib `
+            -ExpectedVersion $v
+
+  engine:
+    name: engine-present (pinned inputs, full tests, JFK proof)
+    runs-on: windows-latest
+    env:
+      WS_MODEL: vendor/ggml-tiny.en.bin
+      WS_SAMPLE: vendor/src-whisper/samples/jfk.wav
+      WS_MODEL_MULTI: vendor/ggml-tiny.bin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Fetch pinned whisper.cpp source + test model (SHA-256 verified)
+        shell: pwsh
+        run: |
+          try { ./fetch.ps1 -Source -Model }
+          catch { Write-Host "::error::fetch.ps1 failed: $($_.Exception.Message)"; exit 1 }
+      - name: Fetch hash-pinned multilingual fixture (SHA-256 verified)
+        shell: bash
+        run: |
+          sh ./scripts/fetch-multilingual.sh || { echo "::error::multilingual fixture fetch failed"; exit 1; }
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo build --release --locked
+      - name: Full test suite (engine-present contracts run here)
+        shell: pwsh
+        run: |
+          $out = cargo test --locked -- --test-threads=1 2>&1 | Out-String
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0) {
+            $lines = @($out -split "`r?`n")
+            $tail = ($lines | Select-Object -Last 60) -join " || "
+            Write-Host "::error::cargo test failed (tail): $tail"
+            exit 1
+          }
       - name: E2E transcription proof (real engine, tiny.en model, JFK sample)
         env:
           WS_E2E: "1"
-          WS_MODEL: vendor/ggml-tiny.en.bin
-          WS_SAMPLE: vendor/src-whisper/samples/jfk.wav
-        run: cargo test --locked --test e2e -- --ignored --nocapture
+        shell: pwsh
+        run: |
+          $out = cargo test --locked --test e2e -- --ignored --nocapture --test-threads=1 2>&1 | Out-String
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0) {
+            $lines = @($out -split "`r?`n")
+            $tail = ($lines | Select-Object -Last 60) -join " || "
+            Write-Host "::error::e2e proof failed (tail): $tail"
+            exit 1
+          }
+      - name: C caller proof against the release DLL (real transcription)
+        shell: pwsh
+        run: |
+          ./scripts/c-smoke.ps1 -Mode full `
+            -Dll target/release/whisper.dll `
+            -Lib target/release/whisper.dll.lib `
+            -Model $env:WS_MODEL -Wav $env:WS_SAMPLE
+
+  package:
+    name: package (shared release path, zip-extracted smoke)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Fetch pinned source + test model (SHA-256 verified)
+        shell: pwsh
+        run: |
+          try { ./fetch.ps1 -Source -Model }
+          catch { Write-Host "::error::fetch.ps1 failed: $($_.Exception.Message)"; exit 1 }
       - run: cargo build --release --locked
+      - name: Package (identical script to the release workflow)
+        shell: pwsh
+        run: |
+          try {
+            ./package.ps1 `
+              -Model vendor/ggml-tiny.en.bin `
+              -Wav vendor/src-whisper/samples/jfk.wav
+          } catch { Write-Host "::error::package.ps1 failed: $($_.Exception.Message)"; exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whisper-package-ci
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt

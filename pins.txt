@@ -11,3 +11,10 @@ WHISPER_SHA256=ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720
 TEST_MODEL_NAME=ggml-tiny.en.bin
 TEST_MODEL_URL=https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin
 TEST_MODEL_SHA256=921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f
+# Hash-pinned MULTILINGUAL fixture (tiny, non-.en). The CI engine job
+# downloads this once and verifies the pin before any translation or
+# auto-detection claim is made about it. Runtime translation smoke:
+# --translate on this model. Not fetched by fetch.sh by default.
+TEST_MODEL_MULTI_NAME=ggml-tiny.bin
+TEST_MODEL_MULTI_URL=https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin
+TEST_MODEL_MULTI_SHA256=be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21
