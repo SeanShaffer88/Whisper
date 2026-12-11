@@ -116,8 +116,13 @@ if ($Source) {
     Remove-Item -Recurse -Force $tmp
     # Tar extraction preserves the release-date mtime, which cargo's
     # build-script fingerprint can mistake for "unchanged" if a build ran
-    # while the tree was absent. Stamp the header so the probe re-runs.
-    (Get-Item $header).LastWriteTime = Get-Date
+    # while the tree was absent. Stamp the FINAL header so the probe
+    # re-runs (the temp path is gone after the move above).
+    $finalHeader = Join-Path $srcRoot "include/whisper.h"
+    if (-not (Test-Path $finalHeader)) {
+        throw "fetch.ps1: vendor/src-whisper/include/whisper.h missing after move"
+    }
+    (Get-Item $finalHeader).LastWriteTime = Get-Date
     Write-Host "sources ready in vendor/src-whisper"
 }
 
